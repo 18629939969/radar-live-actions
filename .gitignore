@@ -1,0 +1,16 @@
+# 密钥与本地文件（绝不提交）
+secrets.local.yaml
+.env
+# 运行产物
+logs/
+state/*_runtime.json
+state/*.lock
+state/*.tmp
+state/*.corrupt.json
+# 环境与缓存
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store

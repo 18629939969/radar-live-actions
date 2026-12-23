@@ -1,0 +1,39 @@
+# =====================================================================
+#  radar-live：crypto + 美股合约 盘中首次触碰雷达（GitHub Actions / cron 单次运行）
+#  策略参数（标的、周期、BOLL 400/2.0、EMA 144/169、触发条件与优先级）在各脚本内，这里只放运行参数。
+#  钉钉 Webhook 不写在这里：GitHub Actions 读取仓库 Secrets（CRYPTO_DINGTALK_WEBHOOK /
+#  US_STOCK_DINGTALK_WEBHOOK），本地读取 secrets.local.yaml（已 gitignore）。
+# =====================================================================
+common:
+  state_dir: state               # <market>_alerts.json（去重，提交到仓库）/ <market>_runtime.json（不提交）
+  log_dir: logs
+  timezone: Asia/Shanghai        # 钉钉消息里 K 线时间的显示时区
+  connect_timeout: 5             # 每个 HTTP 请求连接超时（秒）
+  read_timeout: 10               # 每个 HTTP 请求读取超时（秒）
+  workers: 8                     # 并发拉取线程数（少数请求卡住时其余标的仍能完成；总速率由下方限速控制）
+  max_requests_per_sec: 10       # 全局限速（Bitget 公开 K 线接口限制约 20 次/秒/IP）
+  bitget_listing_ttl_hours: 12   # Bitget 合约列表缓存时长
+  fail_alert:                    # 整轮全部失败连续 N 次 → 钉钉告警（仅在状态持久的 cron 环境生效）
+    enabled: true
+    after_runs: 3
+    throttle_hours: 6
+
+# ---------------------------------------------------------------------
+crypto:
+  source: bitget                 # bitget（默认）/ binance / auto（优先币安，被拦截时降级 Bitget）
+  round_budget_sec: 25           # 本市场单轮时间预算：超时未完成的标的跳过，下轮重试
+  keywords: [报警, crypto]       # 钉钉自定义关键词（消息自动包含）
+  auto_fallback_cooldown_min: 30
+  bitget_symbols: {}             # 手动标记 Bitget 不存在的标的（如 RAYUSDT: false）；平时自动按 Bitget 合约列表过滤
+  bitget_symbol_map: {}          # 币安名 → Bitget 名（名称不同时使用）
+
+# ---------------------------------------------------------------------
+us_stock:
+  source: bitget
+  round_budget_sec: 30
+  keywords: [报警, 警报, 美股]
+  auto_fallback_cooldown_min: 30
+  bitget_symbols: {}
+  bitget_symbol_map: {}
+  market_hours:                  # 美东交易时段过滤：关闭（按合约行情 7×24 扫描，与原脚本一致）
+    enabled: false

@@ -1,0 +1,25 @@
+name: check-env
+
+# 手动触发：检测 GitHub Runner 机房 IP 访问 Bitget（加密货币 + 美股合约）是否畅通，并向两个钉钉群各发一条测试消息
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 环境自检（Bitget / 币安参考 / 钉钉测试 / 完整演练）
+        env:
+          CRYPTO_DINGTALK_WEBHOOK: ${{ secrets.CRYPTO_DINGTALK_WEBHOOK }}
+          US_STOCK_DINGTALK_WEBHOOK: ${{ secrets.US_STOCK_DINGTALK_WEBHOOK }}
+        run: python check_env.py --test-dingtalk

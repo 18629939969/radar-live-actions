@@ -1,0 +1,59 @@
+name: radar-cron
+
+# 每 5 分钟扫描一轮（GitHub 定时任务可能延迟数分钟，脚本自带「刚收盘补报」兜底）
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: radar-live
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      CRYPTO_DINGTALK_WEBHOOK: ${{ secrets.CRYPTO_DINGTALK_WEBHOOK }}
+      US_STOCK_DINGTALK_WEBHOOK: ${{ secrets.US_STOCK_DINGTALK_WEBHOOK }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: 加密货币扫描
+        id: crypto
+        continue-on-error: true
+        run: python crypto_monitor/run_once.py
+
+      - name: 美股合约扫描
+        id: us
+        continue-on-error: true
+        run: python us_stock_monitor/run_once.py
+
+      - name: 保存去重状态（仅在有新报警时提交）
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain -- state/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add state/
+            git commit -m "update radar state"
+            git pull --rebase
+            git push
+          else
+            echo "无新报警，去重状态未变，不提交"
+          fi
+
+      - name: 扫描失败时标记本次运行失败（GitHub 会发邮件提醒）
+        if: steps.crypto.outcome == 'failure' || steps.us.outcome == 'failure'
+        run: |
+          echo "crypto=${{ steps.crypto.outcome }} us=${{ steps.us.outcome }}"
+          exit 1
