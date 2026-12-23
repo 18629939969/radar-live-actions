@@ -14,8 +14,8 @@ import time
 from datetime import datetime, timezone
 
 from common.config import load_config
-from common.datasource import (INTERVAL_MS, SourceBlocked, bitget_listed_symbols, fetch_binance, fetch_bitget,
-                               thread_session)
+from common.datasource import (INTERVAL_MS, KlineSource, SourceBlocked, bitget_listed_symbols, fetch_binance,
+                               fetch_bitget, thread_session)
 from common.dingtalk import send_dingtalk
 from crypto_monitor import run_once as crypto
 from us_stock_monitor import run_once as us
@@ -68,7 +68,9 @@ def main() -> int:
         return f"共 {len(listed)} 个合约"
     check("Bitget 合约列表", _listing)
     check("Bitget 加密货币 BTCUSDT 15m", lambda: forming(fetch_bitget(s, "BTCUSDT", "15m"), "15m"))
-    check("Bitget 加密货币 ETHUSDT 1d", lambda: forming(fetch_bitget(s, "ETHUSDT", "1d"), "1d"))
+    src = KlineSource("bitget", {}, lambda *_: None, rate_per_sec=10)
+    check("Bitget 加密货币 ETHUSDT 1d（历史翻页）", lambda: forming(src.fetch("ETHUSDT", "1d", 500), "1d")
+          + ("" if len(src.fetch("ETHUSDT", "1d", 500)) >= 400 else f" {WARN} 不足 400 根，日线 BOLL 无法计算"))
     us_sample = next((x for x in ("NVDAUSDT", "TSLAUSDT", "AAPLUSDT") if not listed or x in listed), "NVDAUSDT")
     check(f"Bitget 美股合约 {us_sample} 15m", lambda: forming(fetch_bitget(s, us_sample, "15m"), "15m"))
     coverage = {}

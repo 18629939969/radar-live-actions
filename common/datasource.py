@@ -16,7 +16,11 @@ import requests
 TIMEOUT = (5, 10)                       # (connect_timeout, read_timeout)
 BINANCE_KLINES_URL = "https://fapi.binance.com/fapi/v1/klines"
 BITGET_CANDLES_URL = "https://api.bitget.com/api/v2/mix/market/candles"
+BITGET_HISTORY_URL = "https://api.bitget.com/api/v2/mix/market/history-candles"
 BITGET_CONTRACTS_URL = "https://api.bitget.com/api/v2/mix/market/contracts"
+# Bitget 最新 K 线接口只返回最近约 90 天（如 1d 仅 90 根），不足部分用 history-candles 按 90 天窗口向前翻页补齐
+BITGET_PAGE_WINDOW_MS = 90 * 86_400_000
+BITGET_MAX_PAGES = 8
 # 1Dutc = UTC 0 点切日，与币安日线对齐
 BITGET_GRANULARITY = {"15m": "15m", "1h": "1H", "4h": "4H", "1d": "1Dutc"}
 INTERVAL_MS = {"15m": 900_000, "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}
@@ -79,11 +83,20 @@ def fetch_binance(session, symbol: str, interval: str, limit: int = 500, timeout
     return r.json()
 
 
-def fetch_bitget(session, symbol: str, interval: str, limit: int = 500, timeout=TIMEOUT) -> list:
+def fetch_bitget(session, symbol: str, interval: str, limit: int = 500, timeout=TIMEOUT, end_ms: int | None = None,
+                 start_ms: int | None = None) -> list:
+    """end_ms 为空：最新 K 线接口（含当前未收盘 K 线）；否则走 history-candles 取 [start_ms, end_ms] 的历史 K 线。"""
     params = {"symbol": symbol, "productType": "USDT-FUTURES", "granularity": BITGET_GRANULARITY[interval],
               "limit": limit}
+    url = BITGET_CANDLES_URL
+    if end_ms is not None:
+        url = BITGET_HISTORY_URL
+        params["limit"] = min(limit, 200)
+        params["endTime"] = int(end_ms)
+        if start_ms is not None:
+            params["startTime"] = int(start_ms)
     try:
-        r = session.get(BITGET_CANDLES_URL, params=params, timeout=timeout)
+        r = session.get(url, params=params, timeout=timeout)
     except (requests.exceptions.SSLError, requests.exceptions.ConnectionError) as e:
         raise SourceBlocked(f"Bitget 连接失败：{type(e).__name__}") from e
     if r.status_code in (451, 403):
@@ -167,7 +180,20 @@ class KlineSource:
             raise SymbolUnsupported(f"{symbol} 不在 Bitget U 本位合约列表中，已跳过")
         self.used.add("bitget")
         self.rate.wait()
-        return fetch_bitget(thread_session(), sym, interval, limit, self.timeout)
+        rows = fetch_bitget(thread_session(), sym, interval, limit, self.timeout)
+        # 最新接口返回不足 limit 根（如日线仅 90 根）：按 90 天窗口向前翻页补齐
+        pages = 0
+        while rows and len(rows) < limit and pages < BITGET_MAX_PAGES:
+            pages += 1
+            end = int(rows[0][0]) - 1
+            self.rate.wait()
+            older = fetch_bitget(thread_session(), sym, interval, limit - len(rows), self.timeout,
+                                 end_ms=end, start_ms=end - BITGET_PAGE_WINDOW_MS)
+            older = [r for r in older if int(r[0]) < int(rows[0][0])]
+            if not older:
+                break                       # 已到合约上线起点
+            rows = older + rows
+        return rows[-limit:]
 
     def _binance(self, symbol: str, interval: str, limit: int) -> list:
         self.used.add("binance")

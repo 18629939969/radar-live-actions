@@ -11,7 +11,7 @@ common:
   connect_timeout: 5             # 每个 HTTP 请求连接超时（秒）
   read_timeout: 10               # 每个 HTTP 请求读取超时（秒）
   workers: 8                     # 并发拉取线程数（少数请求卡住时其余标的仍能完成；总速率由下方限速控制）
-  max_requests_per_sec: 10       # 全局限速（Bitget 公开 K 线接口限制约 20 次/秒/IP）
+  max_requests_per_sec: 12       # 全局限速（Bitget 公开 K 线接口限制约 20 次/秒/IP；日线需翻页，请求数较多）
   bitget_listing_ttl_hours: 12   # Bitget 合约列表缓存时长
   fail_alert:                    # 整轮全部失败连续 N 次 → 钉钉告警（仅在状态持久的 cron 环境生效）
     enabled: true

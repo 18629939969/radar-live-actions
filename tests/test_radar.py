@@ -215,6 +215,29 @@ def main():
             assert sess.get.call_count == n_calls
     print("  HTTP timeout=(5,10)、Bitget K 线转币安格式、Bitget 不存在的标的不发请求直接跳过: OK")
 
+    # 5b) 日线历史翻页：最新接口只给 90 根 → history-candles 向前补齐到 500 根，无重复、升序
+    D = 86_400_000
+    now_bar = 1_766_448_000_000
+    all_ts = [now_bar - k * D for k in range(700)][::-1]          # 上线以来 700 根
+
+    def fake_get(url, params=None, timeout=None):
+        if url.endswith("/candles"):
+            sel = all_ts[-90:]
+        else:
+            end, start = params["endTime"], params.get("startTime", 0)
+            sel = [t for t in all_ts if start <= t <= end][-params["limit"]:]
+        data = [[str(t), "1", "2", "0.5", "1.5", "9", "13"] for t in sel]
+        return mock.Mock(status_code=200, json=lambda d=data: {"code": "00000", "data": d})
+    sess2 = mock.Mock()
+    sess2.get.side_effect = fake_get
+    with mock.patch.object(datasource, "thread_session", return_value=sess2), \
+            mock.patch.object(datasource, "bitget_listed_symbols", return_value={"ETHUSDT"}):
+        rows = datasource.KlineSource("bitget", {}, lambda *_: None, rate_per_sec=0).fetch("ETHUSDT", "1d", 500)
+    ts_list = [r[0] for r in rows]
+    assert len(rows) == 500 and ts_list == sorted(set(ts_list)) and ts_list[-1] == now_bar, (len(rows), ts_list[-3:])
+    assert all(c.kwargs["timeout"] == (5, 10) for c in sess2.get.call_args_list)
+    print(f"  日线历史翻页：最新接口 90 根 → 补齐 500 根（{sess2.get.call_count} 次请求，无重复、升序）: OK")
+
     # 6) 文件锁
     tmp = Path(tempfile.mkdtemp())
     hold = RunLock(tmp / "state" / "crypto.lock")
